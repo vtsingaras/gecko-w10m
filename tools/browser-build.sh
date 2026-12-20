@@ -3,6 +3,7 @@
 # locations and how to override them.
 source "$(dirname "$0")/env.sh" || exit 1
 cd "$GECKO_W10M_ROOT/engine/firefox"
+export LINK="${LINK:+$LINK }/DEFAULTLIB:WindowsApp.lib /DEFAULTLIB:OneCoreUap.lib /DEFAULTLIB:OneCore.lib"
 gecko_w10m_stage_intrin
 MOZ_BUILD_DATE="$(gecko_w10m_build_date)"
 export MOZ_BUILD_DATE

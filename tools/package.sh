@@ -9,6 +9,7 @@
 # exit status.
 source "$(dirname "$0")/env.sh" || exit 1
 cd "$GECKO_W10M_ROOT/engine/firefox"
+export LINK="${LINK:+$LINK }/DEFAULTLIB:WindowsApp.lib /DEFAULTLIB:OneCoreUap.lib /DEFAULTLIB:OneCore.lib"
 MOZ_BUILD_DATE="$(gecko_w10m_build_date)"
 export MOZ_BUILD_DATE
 echo "=== browser PACKAGE start $(date), MOZ_BUILD_DATE=$MOZ_BUILD_DATE ==="

@@ -110,7 +110,7 @@ cd "$APP"
 STAGE_W="$(cygpath -w "$STAGE")"
 OBJDIR_W="$(cygpath -w "$OUT/obj")"
 
-echo "=== compile the shell (cl.exe, ARM, C++/WinRT) ==="
+echo "=== compile the shell (cl.exe, $ARCH, C++/WinRT) ==="
 SRCS="pch.cpp App.cpp MainPage.cpp client/BrowserPreferences.cpp client/CaptureConsent.cpp client/ClipboardBridge.cpp client/DrmBridge.cpp client/EngineView.cpp client/FileBridge.cpp client/Log.cpp client/SearchEngines.cpp client/StoreBridge.cpp client/TabManager.cpp engine/PackageDiagnostics.cpp engine/OverlayProbe.cpp engine/GeckoEngine.cpp engine/GeckoRuntimeHost.cpp engine/gecko_capi_stub.cpp"
 OBJS=()
 for s in $SRCS; do
@@ -123,7 +123,7 @@ for s in $SRCS; do
   OBJS+=("$OBJDIR_W\\$name")
 done
 
-echo "=== compile the Gecko bootstrap (clang-cl, ARM) ==="
+echo "=== compile the Gecko bootstrap (clang-cl, $ARCH) ==="
 # This one translation unit includes Gecko headers, and that decides its
 # compiler. mfbt uses clang builtins cl.exe does not have (__builtin_unreachable
 # among them), so it must be clang-cl -- and clang emits no C++ exception
@@ -981,7 +981,7 @@ echo "=== sign ==="
 # Publisher. UniWeb.cer beside it is the certificate to trust on the phone.
 CERT="${GECKO_W10M_CERT:-$OUT/UniWeb.pfx}"
 PUBLISHER="$publisher"
-powershell.exe -NoProfile -ExecutionPolicy Bypass \
+pwsh.exe -NoLogo -NoProfile \
   -File "$(cygpath -w "$ROOT/tools/sign-appx.ps1")" \
   -Package "$(cygpath -w "$PKG")" \
   -Certificate "$(cygpath -w "$CERT")" \
@@ -1016,7 +1016,7 @@ if [ "${GECKO_W10M_STORE_UPLOAD:-}" = 1 ]; then
   rm -rf "$BUNDLE_DIR"
   # The Store re-signs it, but the same bundle is handy to sideload, and an
   # unsigned bundle fails there as an untrusted certificate.
-  powershell.exe -NoProfile -ExecutionPolicy Bypass \
+  pwsh.exe -NoLogo -NoProfile \
     -File "$(cygpath -w "$ROOT/tools/sign-appx.ps1")" \
     -Package "$(cygpath -w "$BUNDLE")" \
     -Certificate "$(cygpath -w "$CERT")" \
