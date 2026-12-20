@@ -117,7 +117,7 @@ for s in $SRCS; do
   name="$(echo "$s" | tr '/' '_' | sed 's/\.cpp$/.obj/')"
   "$CL" /nologo /c "$(cygpath -w "$APP/$s")" "/Fo:$OBJDIR_W\\$name" \
         /std:c++20 /MD /EHsc /GR- /O2 /utf-8 \
-        /DGECKO_W10M_USE_ENGINE_STUB /DGECKO_W10M_NO_JIT "/D$GECKO_W10M_CPU_DEFINE" /DWIN32 /D_WIN32 /DNOMINMAX \
+        /DGECKO_W10M_USE_ENGINE_STUB "/D$GECKO_W10M_CPU_DEFINE" /DWIN32 /D_WIN32 /DNOMINMAX \
         /DUNICODE /D_UNICODE /DWINAPI_FAMILY=WINAPI_FAMILY_APP \
         "/I$(cygpath -w "$APP")" "/I$(cygpath -w "$SDK/Include/$SDKV/cppwinrt")"
   OBJS+=("$OBJDIR_W\\$name")

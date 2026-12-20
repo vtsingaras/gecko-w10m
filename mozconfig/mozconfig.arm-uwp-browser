@@ -30,8 +30,8 @@ ac_add_options --build-backends=RecursiveMake,FasterMake
 ac_add_options --enable-uwp
 
 # ---- JIT --------------------------------------------------------------------
-# Interpreter builds use the standard AppContainer permissions.
-ac_add_options --disable-jit
+# Use SpiderMonkey JIT via the package codeGeneration capability.
+ac_add_options --enable-jit
 
 # ---- Rust (custom UWP target, std built from source) ------------------------
 # The target is ours, not the built-in thumbv7a-uwp-windows-msvc, and it differs

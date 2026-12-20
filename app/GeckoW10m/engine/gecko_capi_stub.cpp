@@ -4,7 +4,7 @@
  * runs before the real arm-uwp engine is cross-compiled.
  *
  * It also performs a real JIT self-test on startup: allocate a page with
- * VirtualAllocFromApp, write a Thumb function into it, flip it to
+ * VirtualAllocFromApp, write a native function into it, flip it to
  * PAGE_EXECUTE_READ with VirtualProtectFromApp, flush the I-cache, and call it.
  * If that returns 42, the `codeGeneration` capability is live on this device
  * and the full Gecko JIT will work. The result is surfaced to the shell via the
@@ -34,12 +34,17 @@ namespace {
 
 // Runs the JIT probe. Returns true if executable memory works end-to-end.
 bool ProbeJit(std::string& detail) {
-#ifdef GECKO_W10M_NO_JIT
-  detail = "This package uses the SpiderMonkey interpreter";
-  return false;
+#if defined(_M_ARM64)
+  // mov w0, #42; ret
+  const unsigned char code[] = {0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6};
+#elif defined(_M_ARM)
+  // movs r0, #42; bx lr
+  const unsigned char code[] = {0x2a, 0x20, 0x70, 0x47};
 #else
-  // Thumb: movs r0, #42 ; bx lr   ->  2A 20 70 47
-  const unsigned char code[] = {0x2A, 0x20, 0x70, 0x47};
+  detail = "The JIT probe supports only ARM and ARM64";
+  return false;
+#endif
+#if defined(_M_ARM) || defined(_M_ARM64)
 
   void* page = ::VirtualAllocFromApp(nullptr, sizeof(code),
                                      MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -63,10 +68,12 @@ bool ProbeJit(std::string& detail) {
 
   ::FlushInstructionCache(::GetCurrentProcess(), page, sizeof(code));
 
-  // Set the Thumb bit on the entry pointer.
   using Fn = int (*)();
-  auto fn = reinterpret_cast<Fn>(reinterpret_cast<uintptr_t>(page) | 1u);
-  int result = fn();
+  uintptr_t entry = reinterpret_cast<uintptr_t>(page);
+#if defined(_M_ARM)
+  entry |= 1u;
+#endif
+  int result = reinterpret_cast<Fn>(entry)();
 
   ::VirtualFree(page, 0, MEM_RELEASE);
 

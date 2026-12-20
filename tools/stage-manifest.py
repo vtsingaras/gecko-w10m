@@ -5,7 +5,6 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 APPX = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10'
-RESTRICTED = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities'
 MICROSOFT = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
 
 
@@ -23,7 +22,6 @@ def stage(template, destination, vclibs, arch, version, publisher):
         ET.register_namespace(*namespace)
     manifest = ET.parse(template)
     root = manifest.getroot()
-    root.set('IgnorableNamespaces', root.get('IgnorableNamespaces').replace(' rescap', ''))
     root.find('{*}Identity').attrib.update(
         Name='UniWeb.LumiaLab', Publisher=publisher, Version=version, ProcessorArchitecture=arch,
     )
@@ -46,10 +44,6 @@ def stage(template, destination, vclibs, arch, version, publisher):
         'Name': runtime.get('Name'), 'Publisher': runtime.get('Publisher'),
         'MinVersion': runtime.get('Version'),
     })
-    capabilities = root.find('{*}Capabilities')
-    for capability in list(capabilities):
-        if capability.tag.startswith(f'{{{RESTRICTED}}}'):
-            capabilities.remove(capability)
     manifest.write(destination, encoding='utf-8', xml_declaration=True)
 
 

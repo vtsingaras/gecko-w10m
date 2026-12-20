@@ -19,8 +19,9 @@ same volume as the checkout with approximately 25 GB free for each build. Use th
 matching VS 2022 v143 cross tools, UWP C++ libraries and Windows SDK 22621.
 The workflow also pins LLVM 22.1 and Rust nightly with `rust-src`.
 
-Each package runs SpiderMonkey's interpreter inside AppContainer and uses the
-signed Microsoft VCLibs framework copied beside the APPX. The package checks
+Each package enables SpiderMonkey JIT inside AppContainer through UniWeb's
+codeGeneration capability. Verify that the OS grants it on the target device.
+The signed Microsoft VCLibs framework is copied beside the APPX. The package checks
 inspect the PE architecture, AppContainer flags and framework imports. The lab
 packages have their own signing identity and require ordinary signed-app sideload
 support. On-device install, launch, browsing, touch and input verification are

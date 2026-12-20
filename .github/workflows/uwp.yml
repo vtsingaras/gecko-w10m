@@ -79,6 +79,12 @@ jobs:
           if (!(Test-Path 'C:/uwp-llvm/bin/clang-cl.exe') -or !(Test-Path 'C:/mozilla-build/msys2/usr/bin/bash.exe')) { throw 'Tool paths missing' }
           & 'C:/mozilla-build/python3/python.exe' -m pip install 'pefile==2024.8.26'
           if ($LASTEXITCODE) { throw 'PE inspector installation failed' }
+          $make = Join-Path $env:RUNNER_TEMP 'mozmake.tar.zst'
+          curl.exe -fsSL --retry 3 'https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/f0dn4-R6RFKcN79bDuTciw/artifacts/public/build/mozmake.tar.zst' -o $make
+          if ($LASTEXITCODE -or (Get-FileHash $make).Hash -ne 'C59BA67C01281F34DF31F5474D7966F24A65430BA4820133115EE46F0913D98B') { throw 'Mozilla make download/hash check failed' }
+          & "$env:SystemRoot/System32/tar.exe" -xf $make -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -or !(Test-Path "$env:RUNNER_TEMP/mozmake/mozmake.exe")) { throw 'Mozilla make extraction failed' }
+          "GMAKE=$env:RUNNER_TEMP/mozmake/mozmake.exe" >> $env:GITHUB_ENV
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rust-src
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
 
