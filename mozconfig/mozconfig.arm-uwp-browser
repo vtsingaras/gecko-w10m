@@ -151,6 +151,8 @@ ac_add_options --disable-sandbox
 # requires structured exception handling, which clang does not implement on
 # 32-bit ARM Windows.
 ac_add_options --disable-updater
+ac_add_options --disable-default-browser-agent
+ac_add_options --disable-notification-server
 
 # js-ctypes needs libffi, which has no Windows-on-ARM32 port: its 32-bit ARM
 # assembly implements the ELF/AAPCS variant and cannot be assembled or used
