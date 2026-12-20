@@ -2,3 +2,4 @@
 # conversion breaks them.
 patches/**/*.patch -text
 *.sh text eol=lf
+patches/dual-arch-uwp.patch whitespace=-blank-at-eol

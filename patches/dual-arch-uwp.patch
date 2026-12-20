@@ -1,0 +1,29 @@
+--- a/build/moz.configure/rust.configure
++++ b/build/moz.configure/rust.configure
+@@ -540,6 +540,8 @@
+     # tools/uwp-install-std.sh has run, which is itself driven from here.
+     if uwp and target.cpu == "arm":
+         return "thumbv7a-uwp-windows-msvchf"
++    if uwp and target.cpu == "aarch64":
++        return "aarch64-uwp-windows-msvc"
+     rustc_target = detect_rustc_target(target, arm_target, rust_supported_targets)
+     assert_rust_compile(target, rustc_target, rustc)
+     return rustc_target
+--- a/toolkit/moz.configure
++++ b/toolkit/moz.configure
+@@ -2796,11 +2796,10 @@
+         with only_when(dxcompiler.from_sdk):
+             set_config("MOZ_DXC_DLL_PATH", dxcompiler.dxc_path)
+ 
+-@depends(target)
+-def needs_windows_app_sdk(target):
+-    # GeckoW10m: there is no 32-bit ARM Windows App SDK artifact, and the SDK
+-    # itself post-dates Windows 10 Mobile, so skip it for the arm-uwp target.
+-    return target.cpu != "arm"
++@depends(target, uwp)
++def needs_windows_app_sdk(target, uwp):
++    # The UWP host uses inbox WinRT and XAML on both architectures.
++    return not uwp and target.cpu != "arm"
+ 
+ 
+ with only_when(target_is_windows & compile_environment & needs_windows_app_sdk):

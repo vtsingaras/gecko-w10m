@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build and package the Gecko UWP shell for Windows 10 Mobile (ARM32).
+# Build the native Gecko UWP package for stock Mobile or the LTSC hybrid.
 #
 # The shell is a code-only C++/WinRT XAML app, compiled with MSVC cl.exe: clang
 # implements no SEH on 32-bit ARM Windows and C++/WinRT needs C++ exceptions.
@@ -11,9 +11,9 @@
 # Every path handed to a Windows tool goes through cygpath: msys2 rewrites
 # Unix-looking arguments, and MSYS2_ARG_CONV_EXCL only stops it mangling
 # switches, not paths.
-set -e
+set -eo pipefail
 
-source "$(dirname "$0")/env.sh"
+source "$(dirname "$0")/env.sh" || exit 1
 # This script needs nothing from MozillaBuild, and its msys tools must be the
 # ones of the shell running it: env.sh puts MozillaBuild's first, and with
 # MSYS2_ARG_CONV_EXCL set below, MozillaBuild's rm, started from Git Bash, does
@@ -33,13 +33,13 @@ DIST="${GECKO_W10M_DIST:-$GECKO_W10M_OBJ/dist/bin}"
 # It used to be derived from DIST by stripping /dist/bin, which the packaged
 # tree does not end in -- and the thunk patch then silently found no map.
 OBJ="$GECKO_W10M_OBJ"
-OUT="$ROOT/app/GeckoW10m/AppPackages"
-STAGE="$OUT/stage"
+ARCH="$GECKO_W10M_ARCH"
+OUT="$ROOT/app/GeckoW10m/AppPackages/$ARCH"
 
 VS="$GECKO_W10M_VC"
 SDK="$GECKO_W10M_SDK"
 SDKV="$GECKO_W10M_SDK_VERSION"
-CL="$VS/bin/Hostx64/arm/cl.exe"
+CL="$VS/bin/Hostx64/$ARCH/cl.exe"
 LLVM="$(cygpath -u "$GECKO_W10M_LLVM")"
 BIN="$SDK/bin/$SDKV/x64"
 
@@ -50,7 +50,7 @@ export INCLUDE="$VS/include;$SDK/Include/$SDKV/ucrt;$SDK/Include/$SDKV/shared;$S
 # runs. Headers stay at the newest SDK (cppwinrt lives only there); the
 # libraries can be pinned to the oldest OS the package should start on.
 SDKV_LIB="$GECKO_W10M_SDK_LIB"
-export LIB="$VS/lib/arm/store;$VS/lib/arm;$SDK/Lib/$SDKV_LIB/ucrt/arm;$SDK/Lib/$SDKV_LIB/um/arm"
+export LIB="$VS/lib/$ARCH/store;$VS/lib/$ARCH;$SDK/Lib/$SDKV_LIB/ucrt/$ARCH;$SDK/Lib/$SDKV_LIB/um/$ARCH"
 echo "    shell links against SDK $SDKV_LIB libraries"
 export PATH="$VS/bin/Hostx64/x64:$PATH"
 export MSYS2_ARG_CONV_EXCL="*"
@@ -68,7 +68,8 @@ export MSYS2_ARG_CONV_EXCL="*"
 #  - a Store upload (GECKO_W10M_STORE_UPLOAD=1) gets 0, which the Store
 #    requires, and leaves the build number alone.
 #  - GECKO_W10M_VERSION, four numbers, overrides both.
-COUNTER="$APP/build-number.txt"
+mkdir -p "$OUT"
+COUNTER="$OUT/build-number.txt"
 [ -f "$COUNTER" ] || echo 0 > "$COUNTER"
 BASE="$(tr -d ' \r\n' < "$APP/version.txt")"
 if ! [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -90,61 +91,36 @@ else
   echo "$BUILD" > "$COUNTER"
   VERSION="$BASE.$BUILD"
 fi
-# Write it back, so the tree records the package it produced.
-python - "$(cygpath -w "$APP/Package.appxmanifest")" "$VERSION" <<'PY'
-import re, sys
-path, version = sys.argv[1], sys.argv[2]
-text = open(path, encoding="utf-8").read()
-text = re.sub(r'(<Identity[^>]*?Version=")[0-9.]+(")',
-              lambda m: m.group(1) + version + m.group(2), text, count=1,
-              flags=re.S)
-open(path, "w", encoding="utf-8").write(text)
-PY
 echo "=== version $VERSION (build $BUILD) ==="
-# Two flavours of the same build. "store" (the default) is what goes to the
-# Microsoft Store: no api-set forwarder shims, which Store certification
-# counts as unsupported APIs, and therefore no Windows 10 Mobile 1607 (14393)
-# -- the only OS build that needs them -- so its minimum is raised to 1703.
-# "sideload" carries the shims and keeps the old minimum, for a Lumia 650
-# left on 1607.
 FLAVOUR="${GECKO_W10M_FLAVOUR:-store}"
-case "$FLAVOUR" in
-  store)    PKG="$OUT/UniWeb_${VERSION}_ARM.appx"; MIN_OS="10.0.15063.0" ;;
-  sideload) PKG="$OUT/UniWeb_${VERSION}_ARM_sideload.appx"; MIN_OS="" ;;
-  *) echo "GECKO_W10M_FLAVOUR must be store or sideload, not '$FLAVOUR'" >&2; exit 1 ;;
-esac
-echo "    flavour: $FLAVOUR"
-
-# A stage left over from the last build must really be gone: files that were
-# just written can still be held open for a moment (the antivirus scans them),
-# Windows then only marks them for deletion, and rm -rf leaves directories
-# behind without failing -- stale files that end up in the package.
-for try in 1 2 3 4 5; do
-  rm -rf "$STAGE" 2> /dev/null
-  [ -e "$STAGE" ] || break
-  sleep 2
-done
-if [ -e "$STAGE" ]; then
-  echo "cannot remove $STAGE; something still holds files in it" >&2
+if [ "$FLAVOUR" != store ]; then
+  echo "This build targets Mobile 15254 or LTSC 19044 using native UWP APIs." >&2
   exit 1
 fi
-mkdir -p "$STAGE" "$OUT/obj"
+PKG="$OUT/UniWeb_${VERSION}_${ARCH}.appx"
+VCLIBS="${GECKO_W10M_VCLIBS:-C:/Program Files (x86)/Microsoft SDKs/Windows Kits/10/ExtensionSDKs/Microsoft.VCLibs/14.0/Appx/Retail/${ARCH^^}/Microsoft.VCLibs.$ARCH.14.00.appx}"
+for required in "$DIST/xul.dll" "$DIST/mozglue.dll" "$DIST/omni.ja" "$VCLIBS"; do
+  [ -f "$required" ] || { echo "Missing input: $required" >&2; exit 1; }
+done
+STAGE="$(mktemp -d "$OUT/stage.XXXXXX")"
+mkdir -p "$OUT/obj"
+"$BIN/signtool.exe" verify /pa "$(cygpath -w "$VCLIBS")"
 cd "$APP"
 
 STAGE_W="$(cygpath -w "$STAGE")"
 OBJDIR_W="$(cygpath -w "$OUT/obj")"
 
 echo "=== compile the shell (cl.exe, ARM, C++/WinRT) ==="
-SRCS="pch.cpp App.cpp MainPage.cpp client/BrowserPreferences.cpp client/CaptureConsent.cpp client/ClipboardBridge.cpp client/DrmBridge.cpp client/EngineView.cpp client/FileBridge.cpp client/Log.cpp client/SearchEngines.cpp client/StoreBridge.cpp client/TabManager.cpp engine/CrashProbe.cpp engine/OverlayProbe.cpp engine/GeckoEngine.cpp engine/GeckoRuntimeHost.cpp engine/gecko_capi_stub.cpp"
-OBJS=""
+SRCS="pch.cpp App.cpp MainPage.cpp client/BrowserPreferences.cpp client/CaptureConsent.cpp client/ClipboardBridge.cpp client/DrmBridge.cpp client/EngineView.cpp client/FileBridge.cpp client/Log.cpp client/SearchEngines.cpp client/StoreBridge.cpp client/TabManager.cpp engine/PackageDiagnostics.cpp engine/OverlayProbe.cpp engine/GeckoEngine.cpp engine/GeckoRuntimeHost.cpp engine/gecko_capi_stub.cpp"
+OBJS=()
 for s in $SRCS; do
   name="$(echo "$s" | tr '/' '_' | sed 's/\.cpp$/.obj/')"
   "$CL" /nologo /c "$(cygpath -w "$APP/$s")" "/Fo:$OBJDIR_W\\$name" \
-        /std:c++20 /EHsc /GR- /O2 /utf-8 \
-        /DGECKO_W10M_USE_ENGINE_STUB /D_ARM_ /DWIN32 /D_WIN32 /DNOMINMAX \
+        /std:c++20 /MD /EHsc /GR- /O2 /utf-8 \
+        /DGECKO_W10M_USE_ENGINE_STUB /DGECKO_W10M_NO_JIT "/D$GECKO_W10M_CPU_DEFINE" /DWIN32 /D_WIN32 /DNOMINMAX \
         /DUNICODE /D_UNICODE /DWINAPI_FAMILY=WINAPI_FAMILY_APP \
         "/I$(cygpath -w "$APP")" "/I$(cygpath -w "$SDK/Include/$SDKV/cppwinrt")"
-  OBJS="$OBJS $OBJDIR_W\\$name"
+  OBJS+=("$OBJDIR_W\\$name")
 done
 
 echo "=== compile the Gecko bootstrap (clang-cl, ARM) ==="
@@ -158,15 +134,17 @@ echo "=== compile the Gecko bootstrap (clang-cl, ARM) ==="
 #
 # gecko_w10m_arm_intrin.h fills in the MSVC ARM intrinsics the STL calls and clang
 # does not provide; the engine build force-includes it for the same reason.
-"$LLVM/clang-cl.exe" --target=thumbv7-windows-msvc /nologo /c \
+BOOTSTRAP_ARCH_FLAGS=()
+if [ "$ARCH" = arm ]; then BOOTSTRAP_ARCH_FLAGS+=(-FIgecko_w10m_arm_intrin.h); fi
+"$LLVM/clang-cl.exe" --target="$GECKO_W10M_CLANG_TARGET" /nologo /c \
   "$(cygpath -w "$APP/engine/gecko_bootstrap.cpp")" \
   "/Fo:$OBJDIR_W\\engine_gecko_bootstrap.obj" \
-  /std:c++20 /EHs-c- /GR- /O2 /utf-8 -FIgecko_w10m_arm_intrin.h \
+  /std:c++20 /MD /EHs-c- /GR- /O2 /utf-8 "${BOOTSTRAP_ARCH_FLAGS[@]}" \
   /DWIN32 /D_WIN32 /DNOMINMAX /DUNICODE /D_UNICODE \
   /DWINAPI_FAMILY=WINAPI_FAMILY_DESKTOP_APP /DXP_WIN /DGECKO_W10M=1 \
   "/I$(cygpath -w "$DIST/../include")" \
   "/I$(cygpath -w "$ROOT/engine/firefox/toolkit/components/startup")"
-OBJS="$OBJS $OBJDIR_W\\engine_gecko_bootstrap.obj"
+OBJS+=("$OBJDIR_W\\engine_gecko_bootstrap.obj")
 
 echo "=== compat stubs ==="
 # Windows 10 Mobile does not carry every desktop module xul.dll imports, and a
@@ -174,12 +152,14 @@ echo "=== compat stubs ==="
 # in for one such module; see the source for what it replaces and why failing
 # is the right answer. They are linked /NODEFAULTLIB against kernel32 alone so
 # a stub never drags in a runtime of its own.
-for stub in ktmw32; do
+mobile_stubs=()
+if [ "$ARCH" = arm ]; then mobile_stubs+=(ktmw32); fi
+for stub in "${mobile_stubs[@]}"; do
   "$CL" /nologo /c "$(cygpath -w "$APP/compat/$stub.c")" \
         "/Fo:$OBJDIR_W\\$stub.obj" /O2 /MT /GS- \
-        /D_ARM_ /DWIN32 /D_WIN32 /DWINAPI_FAMILY=WINAPI_FAMILY_DESKTOP_APP
+        "/D$GECKO_W10M_CPU_DEFINE" /DWIN32 /D_WIN32 /DWINAPI_FAMILY=WINAPI_FAMILY_DESKTOP_APP
   "$LLVM/lld-link.exe" "$OBJDIR_W\\$stub.obj" /DLL /APPCONTAINER \
-    /MACHINE:ARM /NODEFAULTLIB /ENTRY:DllMain \
+    /MACHINE:$ARCH /NODEFAULTLIB /ENTRY:DllMain \
     "/DEF:$(cygpath -w "$APP/compat/$stub.def")" \
     "/OUT:$STAGE_W\\$stub.dll" \
     kernel32.lib
@@ -190,8 +170,8 @@ echo "=== link Gecko.exe ==="
 # mozglue.lib supplies moz_xmalloc and the rest of Gecko's allocator, which the
 # bootstrap unit reaches through the mfbt headers. mozglue.dll already ships in
 # the package, so this adds an import and no new payload.
-"$LLVM/lld-link.exe" $OBJS "/OUT:$STAGE_W\\Gecko.exe" /APPCONTAINER \
-  /SUBSYSTEM:WINDOWS,10.0 /ENTRY:wWinMainCRTStartup /MACHINE:ARM \
+"$LLVM/lld-link.exe" "${OBJS[@]}" "/OUT:$STAGE_W\\Gecko.exe" /APPCONTAINER \
+  /SUBSYSTEM:WINDOWS,10.0 /ENTRY:wWinMainCRTStartup /MACHINE:$ARCH \
   "/MAP:$OBJDIR_W\\Gecko.map" \
   "/LIBPATH:$(cygpath -w "$DIST/../lib")" mozglue.lib \
   WindowsApp.lib OneCoreUap.lib   /DELAYLOAD:oleaut32.dll /DELAYLOAD:mozglue.dll delayimp.lib
@@ -213,72 +193,18 @@ echo "=== link Gecko.exe ==="
 echo "    $(stat -c%s "$STAGE/Gecko.exe") bytes"
 
 echo "=== stage the package ==="
-cp "$APP/Package.appxmanifest" "$STAGE/AppxManifest.xml"
-if [ -n "$MIN_OS" ]; then
-  sed -i "s/MinVersion=\"[0-9.]*\"/MinVersion=\"$MIN_OS\"/g" "$STAGE/AppxManifest.xml"
-  echo "    minimum OS $MIN_OS"
-fi
+publisher="${GECKO_W10M_PUBLISHER:-CN=UniWeb Lumia Lab}"
+python "$(cygpath -w "$ROOT/tools/stage-manifest.py")" \
+  "$(cygpath -w "$APP/Package.appxmanifest")" "$(cygpath -w "$STAGE/AppxManifest.xml")" \
+  "$(cygpath -w "$VCLIBS")" "$ARCH" "$VERSION" "$publisher"
 mkdir -p "$STAGE/Assets"
 cp "$APP/Assets/"*.png "$STAGE/Assets/"
-
-# The C runtime. $VS/bin/Hostx64/arm holds the x64 binaries the cross-compiler
-# itself runs on, NOT the ARM runtime -- staging from there shipped an x64
-# vcruntime140.dll, and the device's loader answered mozglue.dll with
-# ERROR_BAD_EXE_FORMAT (193) and then xul.dll with ERROR_MOD_NOT_FOUND (126).
-#
-# The right source is the UWP runtime out of the VCLibs framework package:
-# ARM32 and built with /APPCONTAINER, unlike the desktop redist. Its DLLs carry
-# an _app suffix and reference each other by that name, while mozglue and xul
-# import the plain names, so both spellings go in the package.
-VCLIBS="C:/Program Files (x86)/Microsoft SDKs/Windows Kits/10/ExtensionSDKs/Microsoft.VCLibs/14.0/Appx/Retail/ARM/Microsoft.VCLibs.arm.14.00.appx"
-if [ -f "$VCLIBS" ]; then
-  CRTTMP="$APP/AppPackages/crt"
-  rm -rf "$CRTTMP" && mkdir -p "$CRTTMP"
-  powershell.exe -NoProfile -Command "
-    Add-Type -AssemblyName System.IO.Compression.FileSystem;
-    \$zip = [System.IO.Compression.ZipFile]::OpenRead('$(cygpath -w "$VCLIBS")');
-    \$zip.Entries | Where-Object { \$_.Name -like '*.dll' } | ForEach-Object {
-      [System.IO.Compression.ZipFileExtensions]::ExtractToFile(\$_,
-        (Join-Path '$(cygpath -w "$CRTTMP")' \$_.Name), \$true) };
-    \$zip.Dispose()" >/dev/null
-  # Only the two DLLs anything of ours imports, and only under the plain
-  # names. The _app names are gone from the package altogether: a Lumia 650
-  # on 1607 mapped msvcp140.dll (these same bytes) and then never mapped the
-  # vcruntime140_app.dll it imports, though the file, flagged APPCONTAINER,
-  # lay beside it -- the plain-named copy was never even tried. The _app
-  # runtime names appear to be resolved through the VCLibs framework package
-  # on that OS, which this package neither declares nor carries. So the copy
-  # of msvcp140 has its import rewritten to vcruntime140.dll, in place, same
-  # length, and nothing in the package names an _app DLL any more.
-  cp "$CRTTMP/vcruntime140_app.dll" "$STAGE/vcruntime140.dll"
-  cp "$CRTTMP/msvcp140_app.dll" "$STAGE/msvcp140.dll"
-  python - "$(cygpath -w "$STAGE/msvcp140.dll")" <<'PYEOF'
-import re, sys
-p = sys.argv[1]
-d = open(p, 'rb').read()
-# The name is stored as VCRUNTIME140_APP.dll; match it in any case and keep
-# the field the same length, NUL-padded. No backslashes here on purpose:
-# they do not survive the shells this passes through.
-pat = re.compile(rb'vcruntime140_app[.]dll', re.IGNORECASE)
-n = len(pat.findall(d))
-assert n >= 1, 'import name not found'
-out = pat.sub(lambda m: b'vcruntime140.dll' + bytes(4), d)
-assert len(out) == len(d)
-open(p, 'wb').write(out)
-print('    msvcp140.dll: %d import name(s) rewritten to vcruntime140.dll' % n)
-PYEOF
-  rm -rf "$CRTTMP"
-  echo "    CRT from VCLibs 14.00 ARM (UWP, appcontainer), plain names only"
-else
-  echo "    WARNING: VCLibs ARM package not found, no CRT staged" >&2
-fi
-
 # The ported engine.
 if [ -d "$DIST" ]; then
   # Without the desktop .exes and the toast COM server (see the check before
   # pack): never copying them avoids racing the antivirus on deletion.
   # Gecko.exe is linked into the stage above, not taken from dist.
-  (cd "$DIST" && tar cf - --exclude='*.exe' --exclude='./notificationserver.dll' .) | (cd "$STAGE" && tar xf -)
+  (cd "$DIST" && tar cf - --exclude='*.exe' --exclude='./notificationserver.dll' --exclude='[Mm][Ss][Vv][Cc][Pp]140*.dll' --exclude='[Vv][Cc][Rr][Uu][Nn][Tt][Ii][Mm][Ee]140*.dll' .) | (cd "$STAGE" && tar xf -)
   tar_status=("${PIPESTATUS[@]}")
   [ "${tar_status[0]}" -eq 0 ] && [ "${tar_status[1]}" -eq 0 ] || { echo "staging dist failed" >&2; exit 1; }
   # UniWeb branding over the engine's Nightly names and Firefox logos, in
@@ -983,34 +909,18 @@ PREFS
   fi
   rm -rf "$PRITMP"
 
-  # Api-set forwarder shims for phones whose OS lacks an api-set name (a
-  # Lumia 650 on 1607 lacks api-ms-win-core-fibers-l1-1-0, and the loader
-  # refused vcruntime140_app.dll for it). See tools/gen-apiset-shims.py.
-  # Sideload flavour only: newer phones never open them.
-  if [ "$FLAVOUR" = sideload ]; then
-    python "$(cygpath -w "$ROOT/tools/gen-apiset-shims.py")" "$(cygpath -w "$STAGE")" "$(cygpath -w "$OUT/shims")" "$CL" "$(cygpath -w "$LLVM/lld-link.exe")" "$(cygpath -w "$SDK/Lib/$SDKV_LIB/um/arm")"
-  else
-    echo "    api-set shims left out (store flavour)"
-  fi
-
-  # Control Flow Guard, as lld-link emits it for 32-bit ARM, is wrong: the
-  # guard dispatcher reaches its target with bx, and an entry recorded without
-  # the Thumb bit lands there in ARM state, where the first honest Thumb
-  # instruction is an illegal one. Every module we link needs the flag cleared,
-  # not just xul.dll -- nss3.dll died this way at the entry of PR_CallOnce.
-  # The CRT staged from VCLibs is Microsoft's own build and is left alone.
-  # See tools/strip-cfg.py.
-  cfg_targets=()
-  while IFS= read -r rel; do
-    cfg_targets+=("$(cygpath -w "$STAGE/$rel")")
-  done < <(cd "$DIST" && find . -name '*.dll' ! -name notificationserver.dll -printf '%P\n')
-  python "$(cygpath -w "$ROOT/tools/strip-cfg.py")" "${cfg_targets[@]}"     | sed 's/^/    /'
-  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "strip-cfg.py failed" >&2; exit 1; }
+  if [ "$ARCH" = arm ]; then
+    thumb_targets=()
+    for engine_dll in xul.dll mozglue.dll nss3.dll freebl3.dll softokn3.dll gkcodecs.dll \
+                      mozavcodec.dll mozavutil.dll libEGL.dll libGLESv2.dll lgpllibs.dll \
+                      gmp-clearkey/0.1/clearkey.dll; do
+      [ ! -f "$STAGE/$engine_dll" ] || thumb_targets+=("$(cygpath -w "$STAGE/$engine_dll")")
+    done
   # lld-link synthesises the __imp_ pointer for a dllimport-declared symbol that
   # turns out to live in the same image, and on 32-bit ARM it synthesises it
   # without the Thumb bit -- so the indirect call through it lands in ARM state.
   # nss3.dll died at PR_CallOnce that way. See tools/fix-thumb-pointers.py.
-  python "$(cygpath -w "$ROOT/tools/fix-thumb-pointers.py")" "${cfg_targets[@]}"     | sed 's/^/    /'
+  python "$(cygpath -w "$ROOT/tools/fix-thumb-pointers.py")" "${thumb_targets[@]}"     | sed 's/^/    /'
   [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "fix-thumb-pointers.py failed" >&2; exit 1; }
   # clang's 32-bit ARM virtual-call thunks tail-jump through r1, the first
   # argument register, so every pointer-to-member call on a virtual function
@@ -1031,8 +941,7 @@ PREFS
       echo "    WARNING: no linker map for ${angle}.dll -- its virtual-call thunks stay broken" >&2
     fi
   done
-else
-  echo "    WARNING: $DIST not found, packaging the shell alone" >&2
+  fi
 fi
 find "$STAGE" -name "*.pdb" -delete 2>/dev/null || true
 # The engine's desktop executables (firefox.exe, plugin-container.exe,
@@ -1055,9 +964,12 @@ if [ -n "$(find "$STAGE" -name '*.exe' ! -path "$STAGE/Gecko.exe")" ] || [ -e "$
 fi
 echo "    staged $(find "$STAGE" -type f | wc -l) files, $(du -sm "$STAGE" | cut -f1) MB"
 
+python "$(cygpath -w "$ROOT/tools/check-uwp-payload.py")" \
+  "$(cygpath -w "$STAGE")" "$(cygpath -w "$VCLIBS")" "$ARCH"
+cp "$VCLIBS" "$OUT/"
 echo "=== pack ==="
 rm -f "$PKG"
-"$BIN/makeappx.exe" pack /d "$STAGE_W" /p "$(cygpath -w "$PKG")" /o /nv
+"$BIN/makeappx.exe" pack /d "$STAGE_W" /p "$(cygpath -w "$PKG")" /o
 
 echo "=== sign ==="
 # Signing runs through PowerShell because msys2 leaves TEMP and TMP empty in
@@ -1067,8 +979,8 @@ echo "=== sign ==="
 # will not install. app/GeckoW10m/UniWeb.pfx (not tracked) is used when it is
 # there; otherwise sign-appx.ps1 makes a self-signed certificate for that
 # Publisher. UniWeb.cer beside it is the certificate to trust on the phone.
-CERT="$APP/UniWeb.pfx"
-PUBLISHER="$(tr -d '\r' < "$APP/Package.appxmanifest" | sed -n '/<Identity/,/\/>/{s/.*Publisher="\([^"]*\)".*/\1/p}' | head -1)"
+CERT="${GECKO_W10M_CERT:-$OUT/UniWeb.pfx}"
+PUBLISHER="$publisher"
 powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -File "$(cygpath -w "$ROOT/tools/sign-appx.ps1")" \
   -Package "$(cygpath -w "$PKG")" \
@@ -1078,34 +990,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass \
 
 # The certificate the package is signed with. A phone will not install a
 # sideloaded package whose signer it does not trust, so this travels with it.
-if [ -f "$APP/UniWeb.cer" ]; then
-  # Only the signer's certificate: an older one left here gets trusted by
-  # mistake and the package then refuses to install.
-  find "$OUT" -maxdepth 1 -name '*.cer' ! -name UniWeb.cer -delete
-  cp "$APP/UniWeb.cer" "$OUT/UniWeb.cer"
-  cat > "$OUT/INSTALL.txt" <<'INSTALL'
-UniWeb for Windows 10 Mobile
-============================
-
-The package needs nothing else installed: the C++ runtime it uses is inside
-it, and there are no framework dependencies to fetch.
-
-One thing the phone does need:
-
-1. Trust the signing certificate. Copy UniWeb.cer to the phone and open it,
-   or install it through Interop Tools / WPinternals. Without this the
-   installer refuses the package as untrusted, which is the usual reason a
-   sideload fails on a device that has never seen this signer before.
-
-No interop unlock is needed. The one restricted capability, codeGeneration
-(the JIT), is granted to a sideloaded package on a locked phone; the profile
-and downloads stay inside the app's own storage.
-
-Then install the .appx as usual (Device Portal, or an appx installer on the
-phone). If an older build signed by a different publisher is installed, it is
-a separate app: remove it if you do not want both.
-INSTALL
-  echo "    certificate and INSTALL.txt copied next to the package"
+if [ -f "${CERT%.*}.cer" ] && [ "${CERT%.*}.cer" != "$OUT/UniWeb.cer" ]; then
+  cp "${CERT%.*}.cer" "$OUT/UniWeb.cer"
 fi
 
 echo

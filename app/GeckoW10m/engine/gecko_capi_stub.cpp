@@ -34,6 +34,10 @@ namespace {
 
 // Runs the JIT probe. Returns true if executable memory works end-to-end.
 bool ProbeJit(std::string& detail) {
+#ifdef GECKO_W10M_NO_JIT
+  detail = "This package uses the SpiderMonkey interpreter";
+  return false;
+#else
   // Thumb: movs r0, #42 ; bx lr   ->  2A 20 70 47
   const unsigned char code[] = {0x2A, 0x20, 0x70, 0x47};
 
@@ -72,6 +76,7 @@ bool ProbeJit(std::string& detail) {
   }
   detail = "JIT OK: codeGeneration executable memory verified";
   return true;
+#endif
 }
 
 // Walks xul.dll's import table on the device and reports what will not
@@ -99,7 +104,7 @@ void ProbeDependencies(const std::wstring& xulPath, std::string& detail) {
       reinterpret_cast<ULONG_PTR>(data) & ~static_cast<ULONG_PTR>(0xF));
 
   auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-  auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
+  auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
   auto* sections = IMAGE_FIRST_SECTION(nt);
   const WORD sectionCount = nt->FileHeader.NumberOfSections;
 
@@ -166,14 +171,14 @@ void ProbeDependencies(const std::wstring& xulPath, std::string& detail) {
     DWORD thunkOff = rvaToOffset(thunkRva);
     if (thunkOff) {
       auto* thunk =
-          reinterpret_cast<const IMAGE_THUNK_DATA32*>(base + thunkOff);
+          reinterpret_cast<const IMAGE_THUNK_DATA*>(base + thunkOff);
       for (; thunk->u1.AddressOfData; ++thunk) {
         ++functions;
         FARPROC proc = nullptr;
         std::string label;
 
-        if (thunk->u1.Ordinal & IMAGE_ORDINAL_FLAG32) {
-          WORD ordinal = static_cast<WORD>(IMAGE_ORDINAL32(thunk->u1.Ordinal));
+        if (thunk->u1.Ordinal & IMAGE_ORDINAL_FLAG) {
+          WORD ordinal = static_cast<WORD>(IMAGE_ORDINAL(thunk->u1.Ordinal));
           proc = ::GetProcAddress(m, reinterpret_cast<LPCSTR>(
                                          static_cast<ULONG_PTR>(ordinal)));
           label = "#" + std::to_string(ordinal);

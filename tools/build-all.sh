@@ -8,7 +8,7 @@
 #   5. the shell compiled, the appx packed, signed  (tools/build-appx.sh)
 #
 # Stops at the first step that fails. Locations: tools/env.sh.
-set -e
+set -eo pipefail
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
 # Each step runs in this same bash. env.sh puts MozillaBuild's msys first on
 # PATH, and a plain "bash" would then be MozillaBuild's: started from another
@@ -27,12 +27,14 @@ if [ ! -f "$GECKO_W10M_ROOT/engine/firefox/mach" ]; then
   exit 1
 fi
 
+"$SH" "$TOOLS/prepare-engine.sh"
+
 echo "##### 1/5 windows-rs"
 "$SH" "$TOOLS/prepare-windows-rs.sh"
 
-echo "##### 2/5 Rust std for thumbv7a-uwp-windows-msvchf"
-TARGET_DIR="$(cygpath -u "$(rustc --print sysroot)")/lib/rustlib/thumbv7a-uwp-windows-msvchf"
-if ls "$TARGET_DIR"/lib/libstd-*.rlib > /dev/null 2>&1 && [ -f "$TARGET_DIR/target.json" ]; then
+echo "##### 2/5 Rust std for $GECKO_W10M_RUST_TARGET"
+TARGET_DIR="$(cygpath -u "$(rustc --print sysroot)")/lib/rustlib/$GECKO_W10M_RUST_TARGET"
+if ls "$TARGET_DIR"/lib/libstd-*.rlib > /dev/null 2>&1 && { [ "$GECKO_W10M_ARCH" = arm64 ] || [ -f "$TARGET_DIR/target.json" ]; }; then
   echo "already installed in $TARGET_DIR"
 else
   "$SH" "$TOOLS/uwp-install-std.sh"

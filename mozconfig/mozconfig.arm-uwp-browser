@@ -1,12 +1,15 @@
-# mozconfig for GeckoW10m on Windows 10 Mobile (arm-uwp), JIT-enabled, single-process.
+# UniWeb AppContainer builds for Windows 10 Mobile ARM32 and LTSC ARM64.
 #
 # Used by tools/browser-configure.sh, browser-build.sh and package.sh, which
 # set up the toolchain paths (tools/env.sh).
 
 # ---- Target -----------------------------------------------------------------
-# 32-bit ARM, the only ISA W10M ships on (Snapdragon 2xx/4xx/8xx phones).
+# ARM32 targets stock Mobile. ARM64 targets the 64-bit LTSC hybrid.
 ac_add_options --host=x86_64-pc-windows-msvc   # we build on x64 Windows (msys2)
-ac_add_options --target=arm-pc-windows-msvc
+case "$GECKO_W10M_ARCH" in
+  arm) ac_add_options --target=arm-pc-windows-msvc ;;
+  arm64) ac_add_options --target=aarch64-pc-windows-msvc ;;
+esac
 ac_add_options --enable-project=browser
 
 # Short objdir on purpose: the deepest libwebrtc object path, resolved
@@ -27,9 +30,8 @@ ac_add_options --build-backends=RecursiveMake,FasterMake
 ac_add_options --enable-uwp
 
 # ---- JIT --------------------------------------------------------------------
-# Keep the JIT (Baseline + Ion) and Wasm. codeGeneration + the *FromApp
-# allocators make executable memory legal in the container; ACG stays off.
-ac_add_options --enable-jit
+# Interpreter builds use the standard AppContainer permissions.
+ac_add_options --disable-jit
 
 # ---- Rust (custom UWP target, std built from source) ------------------------
 # The target is ours, not the built-in thumbv7a-uwp-windows-msvc, and it differs
@@ -47,8 +49,7 @@ ac_add_options --enable-jit
 # std still ships for neither target, so it is compiled from source and
 # installed into the sysroot by tools/uwp-install-std.sh. Requires a nightly
 # toolchain with the rust-src component (rustup component add rust-src).
-export RUST_TARGET="thumbv7a-uwp-windows-msvchf"
-export CARGO_BUILD_FLAGS="-Z build-std=std,panic_abort"
+export RUST_TARGET="$GECKO_W10M_RUST_TARGET"
 export RUSTFLAGS="$RUSTFLAGS -Cpanic=abort -Zunstable-options"
 ac_add_options --disable-rust-simd
 
@@ -67,8 +68,11 @@ export LDFLAGS="-APPCONTAINER"
 # Windows-on-ARM32 / W10M hardware) so clang does not emit calls to the
 # __aeabi_uidivmod/__aeabi_idiv helpers, which have no compiler-rt provider
 # (the LLVM Windows package ships no ARM32 builtins lib).
-export CC="clang-cl --target=thumbv7-windows-msvc -Xclang -target-feature -Xclang +hwdiv"
-export CXX="clang-cl --target=thumbv7-windows-msvc -Xclang -target-feature -Xclang +hwdiv"
+export CC="clang-cl --target=$GECKO_W10M_CLANG_TARGET"
+if [ "$GECKO_W10M_ARCH" = arm ]; then
+  CC="$CC -Xclang -target-feature -Xclang +hwdiv"
+fi
+export CXX="$CC"
 export HOST_CC="clang-cl"
 export HOST_CXX="clang-cl"
 
@@ -89,16 +93,15 @@ export HOST_CXX="clang-cl"
 # etc.) instead of the desktop-only CreateFileA/GetFileSize.
 # -DGECKO_W10M: set_define only reaches js-confdefs.h, not mozglue's
 # mozilla-config.h, so define it globally for every translation unit.
-export CFLAGS="-FIgecko_w10m_arm_intrin.h -DU_PLATFORM_HAS_WINUWP_API=1 -DGECKO_W10M=1"
-# <comdef.h> pulls in <comip.h>, whose _com_ptr_t uses __try, and clang has
-# no SEH on 32-bit ARM Windows. Nothing in the tree uses those smart
-# pointers -- only _com_error, _variant_t and _bstr_t -- so suppress that
-# half of the header everywhere.
-export CXXFLAGS="-FIgecko_w10m_arm_intrin.h -DU_PLATFORM_HAS_WINUWP_API=1 -DGECKO_W10M=1 -D_COM_SMARTPTR -D_COM_NO_STANDARD_GUIDS_"
-
-# bindgen runs libclang in gcc-driver mode, so it needs the intrinsics shim
-# spelled -include rather than -FI, and the objdir include path explicitly.
-export BINDGEN_CFLAGS="-include gecko_w10m_arm_intrin.h -I${GECKO_W10M_OBJ:-C:/rw-obj}/dist/include -DGECKO_W10M=1"
+if [ "$GECKO_W10M_ARCH" = arm ]; then
+  export CFLAGS="-FIgecko_w10m_arm_intrin.h -DU_PLATFORM_HAS_WINUWP_API=1 -DGECKO_W10M=1"
+  export CXXFLAGS="$CFLAGS -D_COM_SMARTPTR -D_COM_NO_STANDARD_GUIDS_"
+  export BINDGEN_CFLAGS="-include gecko_w10m_arm_intrin.h -I$GECKO_W10M_OBJ/dist/include -DGECKO_W10M=1"
+else
+  export CFLAGS="-DU_PLATFORM_HAS_WINUWP_API=1 -DGECKO_W10M=1"
+  export CXXFLAGS="$CFLAGS"
+  export BINDGEN_CFLAGS="-DGECKO_W10M=1"
+fi
 
 # ---- Trim / optimize (js standalone knows only these) -----------------------
 # NOTE: --disable-crashreporter/updater/maintenance-service/webrtc are browser

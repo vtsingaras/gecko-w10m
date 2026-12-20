@@ -6,6 +6,28 @@ enabled**, inside a UWP app.
 The phone's stock browser (the EdgeHTML-based Edge) can no longer render the modern web.
 Gecko is kept current independently, so it brings those sites back.
 
+
+## Lumia fork builds
+
+The GitHub Actions workflow builds separate UWP packages from the pinned Firefox
+155.0.1 port. The ARM32 manifest targets Windows 10 Mobile 15254 and the ARM64
+manifest targets the LTSC hybrid's desktop app platform (19041 and later).
+
+Set `GECKO_W10M_ARCH=arm` or `GECKO_W10M_ARCH=arm64` and run
+`bash tools/build-all.sh` from MozillaBuild. Use a short object directory on the
+same volume as the checkout with approximately 25 GB free for each build. Use the
+matching VS 2022 v143 cross tools, UWP C++ libraries and Windows SDK 22621.
+The workflow also pins LLVM 22.1 and Rust nightly with `rust-src`.
+
+Each package runs SpiderMonkey's interpreter inside AppContainer and uses the
+signed Microsoft VCLibs framework copied beside the APPX. The package checks
+inspect the PE architecture, AppContainer flags and framework imports. The lab
+packages have their own signing identity and require ordinary signed-app sideload
+support. On-device install, launch, browsing, touch and input verification are
+pending. The original Thumb crash probes are omitted from the lab packages.
+
+The upstream build and port history follow below.
+
 ## How Gecko runs under UWP
 
 Windows 10 Mobile apps run in the UWP app container, which by default blocks the three

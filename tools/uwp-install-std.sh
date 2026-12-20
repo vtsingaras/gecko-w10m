@@ -19,10 +19,11 @@
 # the callee does not look. See mozconfig/rust-targets/.
 set -e
 source "$(dirname "$0")/env.sh"
-export CC_thumbv7a_uwp_windows_msvchf="clang-cl"
-export CFLAGS_thumbv7a_uwp_windows_msvchf="--target=thumbv7-windows-msvc"
+TARGET="$GECKO_W10M_RUST_TARGET"
+TARGET_KEY="${TARGET//-/_}"
+export "CC_$TARGET_KEY=clang-cl"
+export "CFLAGS_$TARGET_KEY=--target=$GECKO_W10M_CLANG_TARGET"
 export RUSTFLAGS="-Cembed-bitcode=yes -Cpanic=abort -Zunstable-options"
-TARGET=thumbv7a-uwp-windows-msvchf
 TC=()
 [ -n "$GECKO_W10M_RUST_TOOLCHAIN" ] && TC=("+$GECKO_W10M_RUST_TOOLCHAIN")
 SYSROOT_DIR="$(cygpath -u "$(rustc "${TC[@]}" --print sysroot)")/lib/rustlib/$TARGET"
@@ -34,13 +35,21 @@ echo "toolchain: $(rustc "${TC[@]}" -V)"
 # msys2 rewrites any variable whose name ends in PATH, and the build never sees
 # the value that was set. The sysroot needs no environment at all.
 mkdir -p "$SYSROOT_DIR"
-cp "$GECKO_W10M_ROOT/mozconfig/rust-targets/$TARGET.json" "$SYSROOT_DIR/target.json"
+if [ "$GECKO_W10M_ARCH" = arm ]; then
+  cp "$GECKO_W10M_ROOT/mozconfig/rust-targets/$TARGET.json" "$SYSROOT_DIR/target.json"
+fi
 
 WORK="$(mktemp -d -p "$TMPDIR")"; cd "$WORK"
 cargo "${TC[@]}" new --bin stdbuild > /dev/null 2>&1; cd stdbuild
 printf '[profile.dev]\npanic = "abort"\n' >> Cargo.toml
-cargo "${TC[@]}" build --release -Z build-std=std,panic_abort --target "$TARGET" || true
+# Build a library so there is no executable to link against the target OS.
+rm src/main.rs
+printf 'pub fn std_build() {}\n' > src/lib.rs
+cargo "${TC[@]}" build --release -Z build-std=std,panic_abort --target "$TARGET"
 SYSROOT="$SYSROOT_DIR/lib"
 mkdir -p "$SYSROOT"
-cp target/"$TARGET"/release/deps/*.rlib "$SYSROOT"/
+for rlib in target/"$TARGET"/release/deps/*.rlib; do
+  case "${rlib##*/}" in libstdbuild-*) continue ;; esac
+  cp "$rlib" "$SYSROOT/"
+done
 echo "Installed $(ls "$SYSROOT"/*.rlib | wc -l) std rlibs into $SYSROOT"

@@ -10,21 +10,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION=0.62.2
 SHA256=527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580
+ARCH="${GECKO_W10M_ARCH:-arm}"
 DEST="$ROOT/engine/third_party"
-CRATE="$DEST/windows-$VERSION.crate"
+CRATE="$DEST/windows-$VERSION-$ARCH.crate"
+TARGET="$DEST/windows-$VERSION-$ARCH"
 
-if [ -d "$DEST/windows-$VERSION/src" ]; then
+if [ -d "$TARGET/src" ]; then
   echo "windows-$VERSION is already in engine/third_party"
   exit 0
 fi
 
 mkdir -p "$DEST"
+WORK="$(mktemp -d "$DEST/windows-$ARCH.XXXXXX")"
 if [ ! -f "$CRATE" ]; then
   curl -sSfL -o "$CRATE" "https://static.crates.io/crates/windows/windows-$VERSION.crate"
 fi
 # Python rather than sha256sum and tar: MozillaBuild's tar forks gzip, and a
 # fork between two msys runtimes (MozillaBuild's and Git Bash's) can fail.
-python - "$CRATE" "$DEST" "$SHA256" <<'PY'
+python - "$CRATE" "$WORK" "$SHA256" <<'PY'
 import hashlib, sys, tarfile
 crate, dest, want = sys.argv[1:4]
 got = hashlib.sha256(open(crate, "rb").read()).hexdigest()
@@ -36,5 +39,9 @@ with tarfile.open(crate, "r:gz") as t:
     except TypeError:  # Python older than 3.12
         t.extractall(dest)
 PY
-python "$ROOT/tools/patch-windows-rs-arm32.py" "$DEST/windows-$VERSION/src"
-echo "windows-$VERSION fetched and patched into engine/third_party"
+if [ "$ARCH" = arm ]; then
+  python "$ROOT/tools/patch-windows-rs-arm32.py" "$WORK/windows-$VERSION/src"
+fi
+mv "$WORK/windows-$VERSION" "$TARGET"
+rmdir "$WORK"
+echo "windows-$VERSION ready in $TARGET"
