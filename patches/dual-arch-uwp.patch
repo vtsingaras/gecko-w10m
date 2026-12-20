@@ -27,3 +27,26 @@
  
  
  with only_when(target_is_windows & compile_environment & needs_windows_app_sdk):
+--- a/js/src/jit/shared/AtomicOperations-shared-jit.cpp
++++ b/js/src/jit/shared/AtomicOperations-shared-jit.cpp
+@@ -17,7 +17,7 @@
+ 
+ #include "js/GCAPI.h"
+ 
+-#if defined(__arm__)
++#if defined(JS_CODEGEN_ARM) && defined(JS_HAVE_GENERATED_ATOMIC_OPS)
+ #  include "jit/arm/Architecture-arm.h"
+ #endif
+ 
+@@ -61,8 +61,10 @@
+ #  endif
+ #  if defined(__x86_64__) || defined(__i386__)
+   return true;
++#  elif defined(JS_CODEGEN_ARM)
++  return !ARMFlags::HasAlignmentFault();
+ #  elif defined(__arm__)
+-  return !ARMFlags::HasAlignmentFault();
++  return false;
+ #  elif defined(__aarch64__)
+   // This is not necessarily true but it's the best guess right now.
+   return true;
