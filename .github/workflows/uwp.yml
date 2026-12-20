@@ -12,6 +12,9 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 360
+    concurrency:
+      group: uniweb-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -51,15 +54,18 @@ jobs:
           if (!$vs) { throw 'VS 2022 missing' }
           $arch = $env:GECKO_W10M_ARCH
           $installer = "$pf86\Microsoft Visual Studio\Installer\setup.exe"
-          $components = "--add Microsoft.VisualStudio.Component.VC.Tools.$($arch.ToUpperInvariant()) --add Microsoft.VisualStudio.Component.UWP.VC.$($arch.ToUpperInvariant()) --add Microsoft.VisualStudio.Component.Windows11SDK.22621"
+          $components = "--add Microsoft.VisualStudio.Component.VC.Tools.$($arch.ToUpperInvariant()) --add Microsoft.VisualStudio.ComponentGroup.UWP.Support --add Microsoft.VisualStudio.Component.Windows11SDK.22621"
+          if ($arch -eq 'arm64') { $components += ' --add Microsoft.VisualStudio.Component.UWP.VC.ARM64' }
           $toolset = Get-ChildItem "$vs/VC/Tools/MSVC" | Where-Object {
               (Test-Path "$($_.FullName)/bin/Hostx64/$arch/cl.exe") -and
               (Test-Path "$($_.FullName)/lib/$arch/store/msvcprt.lib")
           }
-          if (!$toolset) {
+          $framework = "$pf86\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs\14.0\Appx\Retail\$($arch.ToUpperInvariant())\Microsoft.VCLibs.$arch.14.00.appx"
+          if (!$toolset -or !(Test-Path $framework)) {
               $setup = Start-Process -FilePath $installer -ArgumentList ('modify --installPath "{0}" --quiet --norestart {1}' -f $vs,$components) -Wait -PassThru -WindowStyle Hidden
               if ($setup.ExitCode -notin 0,3010) { throw "Visual Studio setup exited $($setup.ExitCode)" }
           }
+          if (!(Test-Path $framework)) { throw "Signed Microsoft VCLibs framework is missing: $framework" }
           $moz = Join-Path $env:RUNNER_TEMP 'MozillaBuild.exe'
           $llvm = Join-Path $env:RUNNER_TEMP 'LLVM.exe'
           curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-4.2.exe' -o $moz
