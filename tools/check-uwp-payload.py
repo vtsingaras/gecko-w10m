@@ -38,4 +38,4 @@ def validate(stage, vclibs, arch):
 
 
 if __name__ == '__main__':
-    validate(*sys.argv[1:])\n
+    validate(*sys.argv[1:])

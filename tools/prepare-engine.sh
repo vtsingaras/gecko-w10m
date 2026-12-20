@@ -9,4 +9,4 @@ if git -C "$engine" apply --reverse --check "$patch" 2>/dev/null; then
   exit 0
 fi
 git -C "$engine" apply --check "$patch"
-git -C "$engine" apply "$patch"\n
+git -C "$engine" apply "$patch"

@@ -89,4 +89,4 @@ jobs:
           if-no-files-found: error
           path: |
             app/GeckoW10m/AppPackages/${{ matrix.arch }}/*.appx
-            app/GeckoW10m/AppPackages/${{ matrix.arch }}/UniWeb.cer\n
+            app/GeckoW10m/AppPackages/${{ matrix.arch }}/UniWeb.cer

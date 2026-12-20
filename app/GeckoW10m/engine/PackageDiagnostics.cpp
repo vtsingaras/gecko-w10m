@@ -15,4 +15,4 @@ void MakeSecondD3DDevice() {}
 void SetProbeSurfaceSize(int, int) {}
 void LogMemoryMap() {}
 
-}  // namespace gecko_w10m::engine\n
+}  // namespace gecko_w10m::engine

@@ -54,4 +54,4 @@ def stage(template, destination, vclibs, arch, version, publisher):
 
 
 if __name__ == '__main__':
-    stage(*sys.argv[1:])\n
+    stage(*sys.argv[1:])
